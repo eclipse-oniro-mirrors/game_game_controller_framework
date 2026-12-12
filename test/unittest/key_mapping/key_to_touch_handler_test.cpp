@@ -13,6 +13,11 @@
  * limitations under the License.
  */
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <vector>
+
 #include <gtest/hwext/gtest-ext.h>
 #include <gtest/hwext/gtest-tag.h>
 #include <gmock/gmock-actions.h>
@@ -1367,6 +1372,264 @@ HWTEST_F(InputToTouchContextTest, WindowInfoEntity_ToString_001, TestSize.Level0
     ASSERT_NE(result.find("windowId:1"), std::string::npos);
     ASSERT_NE(result.find("maxWidth:100"), std::string::npos);
     ASSERT_NE(result.find("maxHeight:200"), std::string::npos);
+}
+
+/**
+ * @tc.name: TryGetPointerItem_001
+ * @tc.desc: TryGetPointerItem should return true and the item copy when pointerId exists
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, TryGetPointerItem_001, TestSize.Level0)
+{
+    PointerEvent::PointerItem pointerItem;
+    pointerItem.SetWindowX(X_VALUE);
+    pointerItem.SetWindowY(Y_VALUE);
+    context_->pointerItems[POINTER_ID_START_NON_TV] = pointerItem;
+
+    PointerEvent::PointerItem out;
+    bool result = context_->TryGetPointerItem(POINTER_ID_START_NON_TV, out);
+
+    ASSERT_TRUE(result);
+    ASSERT_EQ(out.GetWindowX(), X_VALUE);
+    ASSERT_EQ(out.GetWindowY(), Y_VALUE);
+}
+
+/**
+ * @tc.name: TryGetPointerItem_002
+ * @tc.desc: TryGetPointerItem should return false when pointerId does not exist
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, TryGetPointerItem_002, TestSize.Level0)
+{
+    PointerEvent::PointerItem out;
+
+    ASSERT_FALSE(context_->TryGetPointerItem(POINTER_ID_START_NON_TV, out));
+}
+
+/**
+ * @tc.name: TryGetTouchPointByKeyCode_001
+ * @tc.desc: TryGetTouchPointByKeyCode should return pointerId and item when both exist
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, TryGetTouchPointByKeyCode_001, TestSize.Level0)
+{
+    context_->SetCurrentObserving(BuildObservationKeyMappingInfo(), POINTER_ID_START_NON_TV);
+    PointerEvent::PointerItem pointerItem;
+    pointerItem.SetWindowX(X_VALUE);
+    pointerItem.SetWindowY(Y_VALUE);
+    context_->pointerItems[POINTER_ID_START_NON_TV] = pointerItem;
+
+    int32_t pointerId = 0;
+    PointerEvent::PointerItem out;
+    bool result = context_->TryGetTouchPointByKeyCode(KEY_CODE_OBSERVATION, pointerId, out);
+
+    ASSERT_TRUE(result);
+    ASSERT_EQ(pointerId, POINTER_ID_START_NON_TV);
+    ASSERT_EQ(out.GetWindowX(), X_VALUE);
+    ASSERT_EQ(out.GetWindowY(), Y_VALUE);
+}
+
+/**
+ * @tc.name: TryGetTouchPointByKeyCode_002
+ * @tc.desc: TryGetTouchPointByKeyCode should return false when keyCode does not exist
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, TryGetTouchPointByKeyCode_002, TestSize.Level0)
+{
+    int32_t pointerId = 0;
+    PointerEvent::PointerItem out;
+
+    ASSERT_FALSE(context_->TryGetTouchPointByKeyCode(KEY_CODE_OBSERVATION, pointerId, out));
+}
+
+/**
+ * @tc.name: TryGetTouchPointByKeyCode_003
+ * @tc.desc: TryGetTouchPointByKeyCode should return false when the item was erased after
+ *           the keyCode was mapped (no default item is inserted)
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, TryGetTouchPointByKeyCode_003, TestSize.Level0)
+{
+    context_->SetCurrentObserving(BuildObservationKeyMappingInfo(), POINTER_ID_START_NON_TV);
+
+    int32_t pointerId = 0;
+    PointerEvent::PointerItem out;
+
+    ASSERT_FALSE(context_->TryGetTouchPointByKeyCode(KEY_CODE_OBSERVATION, pointerId, out));
+    ASSERT_EQ(context_->pointerItems.size(), 0);
+}
+
+/**
+ * @tc.name: HasPointerItem_001
+ * @tc.desc: HasPointerItem should return true when pointerId exists
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, HasPointerItem_001, TestSize.Level0)
+{
+    context_->pointerItems[POINTER_ID_START_NON_TV] = PointerEvent::PointerItem();
+
+    ASSERT_TRUE(context_->HasPointerItem(POINTER_ID_START_NON_TV));
+}
+
+/**
+ * @tc.name: HasPointerItem_002
+ * @tc.desc: HasPointerItem should return false when pointerId does not exist
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, HasPointerItem_002, TestSize.Level0)
+{
+    ASSERT_FALSE(context_->HasPointerItem(POINTER_ID_START_NON_TV));
+}
+
+/**
+ * @tc.name: SnapshotPointerItems_001
+ * @tc.desc: SnapshotPointerItems should copy all items when map is not empty
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, SnapshotPointerItems_001, TestSize.Level0)
+{
+    PointerEvent::PointerItem pointerItem;
+    pointerItem.SetWindowX(X_VALUE);
+    context_->pointerItems[POINTER_ID_START_NON_TV] = pointerItem;
+    context_->pointerItems[POINTER_ID_START_NON_TV + 1] = pointerItem;
+
+    std::vector<PointerEvent::PointerItem> snapshot;
+    context_->SnapshotPointerItems(snapshot);
+
+    ASSERT_EQ(snapshot.size(), 2);
+}
+
+/**
+ * @tc.name: SnapshotPointerItems_002
+ * @tc.desc: SnapshotPointerItems should return empty when map is empty
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, SnapshotPointerItems_002, TestSize.Level0)
+{
+    std::vector<PointerEvent::PointerItem> snapshot;
+    context_->SnapshotPointerItems(snapshot);
+
+    ASSERT_TRUE(snapshot.empty());
+}
+
+/**
+ * @tc.name: GetWindowInfoSnapshot_001
+ * @tc.desc: GetWindowInfoSnapshot should return the window info updated by UpdateWindowInfo
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, GetWindowInfoSnapshot_001, TestSize.Level0)
+{
+    context_->UpdateWindowInfo(windowInfo_);
+
+    WindowInfoEntity snapshot = context_->GetWindowInfoSnapshot();
+
+    ASSERT_EQ(snapshot.windowId, WINDOW_ID);
+    ASSERT_EQ(snapshot.maxWidth, MAX_WIDTH);
+    ASSERT_EQ(snapshot.maxHeight, MAX_HEIGHT);
+}
+
+/**
+ * @tc.name: ConcurrentAccess_001
+ * @tc.desc: One writer thread performs locked map writes (Set/Reset) while two reader
+ *           threads perform locked reads (TryGetTouchPointByKeyCode/GetPointerIdByKeyCode/
+ *           HasPointerItem/TryGetPointerItem/SnapshotPointerItems). All threads must
+ *           finish without crash and the final state must be consistent.
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, ConcurrentAccess_001, TestSize.Level1)
+{
+    const int32_t maxTestPointerId = 8;
+    const int32_t stressDurationMs = 200;
+    KeyToTouchMappingInfo mappingInfo = BuildObservationKeyMappingInfo();
+    std::atomic<bool> stopFlag(false);
+
+    std::thread writer([this, &mappingInfo, &maxTestPointerId, &stopFlag]() {
+        int32_t round = 0;
+        while (!stopFlag.load()) {
+            if (round % 2 == 0) {
+                context_->SetCurrentObserving(mappingInfo, round % maxTestPointerId);
+            } else {
+                context_->ResetCurrentObserving();
+            }
+            round++;
+        }
+        context_->ResetCurrentObserving();
+    });
+
+    std::thread reader1([this, &stopFlag]() {
+        while (!stopFlag.load()) {
+            int32_t pointerId = 0;
+            PointerEvent::PointerItem item;
+            context_->TryGetTouchPointByKeyCode(KEY_CODE_OBSERVATION, pointerId, item);
+            context_->GetPointerIdByKeyCode(KEY_CODE_OBSERVATION);
+        }
+    });
+
+    std::thread reader2([this, &maxTestPointerId, &stopFlag]() {
+        while (!stopFlag.load()) {
+            PointerEvent::PointerItem item;
+            context_->HasPointerItem(maxTestPointerId);
+            context_->TryGetPointerItem(maxTestPointerId, item);
+            std::vector<PointerEvent::PointerItem> snapshot;
+            context_->SnapshotPointerItems(snapshot);
+        }
+    });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(stressDurationMs));
+    stopFlag.store(true);
+    writer.join();
+    reader1.join();
+    reader2.join();
+
+    context_->ResetTempVariables();
+    ASSERT_EQ(context_->pointerIdWithKeyCodeMap.size(), 0);
+    ASSERT_EQ(context_->pointerItems.size(), 0);
+}
+
+/**
+ * @tc.name: ConcurrentWindowInfoAccess_001
+ * @tc.desc: Concurrent UpdateWindowInfo (writer) and GetWindowInfoSnapshot (reader) must
+ *           finish without crash; the final snapshot keeps the last written fields.
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(InputToTouchContextTest, ConcurrentWindowInfoAccess_001, TestSize.Level1)
+{
+    const int32_t stressDurationMs = 200;
+    WindowInfoEntity windowInfo = windowInfo_;
+    std::atomic<bool> stopFlag(false);
+
+    std::thread writer([this, &windowInfo, &stopFlag]() {
+        while (!stopFlag.load()) {
+            context_->UpdateWindowInfo(windowInfo);
+        }
+    });
+
+    std::thread reader([this, &stopFlag]() {
+        while (!stopFlag.load()) {
+            WindowInfoEntity snapshot = context_->GetWindowInfoSnapshot();
+        }
+    });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(stressDurationMs));
+    stopFlag.store(true);
+    writer.join();
+    reader.join();
+
+    WindowInfoEntity finalSnapshot = context_->GetWindowInfoSnapshot();
+    ASSERT_EQ(finalSnapshot.maxWidth, MAX_WIDTH);
+    ASSERT_EQ(finalSnapshot.maxHeight, MAX_HEIGHT);
 }
 }
 }

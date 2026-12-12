@@ -73,11 +73,11 @@ void GamepadSkillCancelToTouchHandler::SendUpAndCleanup(
     const std::shared_ptr<MMI::KeyEvent> &keyEvent,
     int32_t pointerId)
 {
-    if (context->pointerItems.find(pointerId) == context->pointerItems.end()) {
+    PointerEvent::PointerItem lastMovePoint;
+    if (!context->TryGetPointerItem(pointerId, lastMovePoint)) {
         HILOGW("discard cancel key, because cannot find the last point event");
         return;
     }
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
     int64_t actionTime = keyEvent->GetActionTime();
     TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
                                                  PointerEvent::POINTER_ACTION_UP, actionTime);

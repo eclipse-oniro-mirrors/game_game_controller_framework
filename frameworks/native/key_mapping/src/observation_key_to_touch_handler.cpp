@@ -75,10 +75,10 @@ void ObservationKeyToTouchHandler::HandleKeyUp(std::shared_ptr<InputToTouchConte
         return;
     }
     int32_t pointerId = pair.second;
-    if (context->pointerItems.find(pointerId) != context->pointerItems.end()) {
+    PointerEvent::PointerItem lastMovePoint;
+    if (context->TryGetPointerItem(pointerId, lastMovePoint)) {
         HILOGI("keyCode [%{private}d] convert to up event of observation-key-operating", keyCode);
         int64_t actionTime = keyEvent->GetActionTime();
-        PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
         TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
                                                      PointerEvent::POINTER_ACTION_UP, actionTime);
         BuildAndSendPointerEvent(context, touchEntity);

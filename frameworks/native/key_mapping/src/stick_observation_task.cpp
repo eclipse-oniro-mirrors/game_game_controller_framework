@@ -33,21 +33,31 @@ StickObservationTask::~StickObservationTask()
 
 void StickObservationTask::StopTimer()
 {
-    ffrt_timer_t handleToStop;
+    ffrt_timer_t handleToStop = 0;
     {
         // 加锁判断运行状态，取出定时器句柄并清空上下文
         std::lock_guard<ffrt::mutex> lock(taskLock_);
-        if (!taskActive_) {
+        // 未启动过（句柄为0）时直接返回。即使任务已被回调自行去激活（上下文为空的
+        // 防御路径），残留的周期定时器句柄仍需停止，避免对象析构后回调悬空
+        if (!taskActive_ && timerHandle_ == 0) {
             return;
         }
         HILOGI("StickObservationTask: stop timer");
         taskActive_ = false;
         context_ = nullptr;
         handleToStop = timerHandle_;
+        timerHandle_ = 0;
     }
 
     // 锁外停止定时器，避免与定时器回调线程死锁
     ffrt_timer_stop(ffrt_qos_default, handleToStop);
+
+    {
+        // 排空屏障：重新获取一次 taskLock_ 以等待正在执行的 RunTask 结束；
+        // 尚未开始的回调会因 taskActive_ 为 false 提前返回，保证 StopTimer 返回后
+        // 不再有本任务的回调访问共享容器
+        std::lock_guard<ffrt::mutex> lock(taskLock_);
+    }
 }
 
 void StickObservationTask::StartTimer(int32_t intervalMs)
@@ -223,8 +233,8 @@ void StickObservationTask::HandleActiveMovement(std::shared_ptr<InputToTouchCont
     if (curX_ < EDGE_SAFE_MARGIN || curX_ > maxW_ - EDGE_SAFE_MARGIN ||
         curY_ < EDGE_SAFE_MARGIN || curY_ > maxH_ - EDGE_SAFE_MARGIN) {
         PointerEvent::PointerItem lastItem;
-        if (ctx->pointerItems.find(pointerId_) != ctx->pointerItems.end()) {
-            lastItem = ctx->pointerItems[pointerId_];
+        if (!ctx->TryGetPointerItem(pointerId_, lastItem)) {
+            HILOGW("StickObservationTask: cannot find the last point event when re-anchoring");
         }
         TouchEntity upEntity = BuildTouchUpEntity(lastItem, pointerId_,
                                                   PointerEvent::POINTER_ACTION_UP, 0);

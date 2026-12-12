@@ -13,6 +13,11 @@
  * limitations under the License.
  */
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <vector>
+
 #include <gtest/hwext/gtest-ext.h>
 #include <gtest/hwext/gtest-tag.h>
 #include <gmock/gmock-actions.h>
@@ -704,6 +709,18 @@ static PointerEvent::PointerItem BuildPointerItem()
     return pointerItem;
 }
 
+// ComputeAndSendMovePointer reads the snapshot members (stepX_/stepY_/maxW_/maxH_)
+// copied from the context by UpdateTaskInfo on the worker thread. Tests that call
+// ComputeAndSendMovePointer directly must initialize them the same way.
+static void InitTaskSnapshotInfo()
+{
+    auto task = DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance();
+    task->stepX_ = X_STEP;
+    task->stepY_ = Y_STEP;
+    task->maxW_ = MAX_WIDTH;
+    task->maxH_ = MAX_HEIGHT;
+}
+
 /**
  * @tc.name: ComputeAndSendMovePointer_002
  * @tc.desc: when keycode is down, move to the down
@@ -714,6 +731,7 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_002, T
 {
     int32_t pointerId = DelayedSingleton<PointerManager>::GetInstance()->ApplyPointerId();
     context_->SetCurrentObserving(mappingInfo_, pointerId);
+    InitTaskSnapshotInfo();
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->context_ = context_;
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->dpadKeys_.push_back(
         BuildDpadKeyItem(KEY_CODE_DOWN, DPAD_DOWN));
@@ -738,6 +756,7 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_003, T
 {
     int32_t pointerId = DelayedSingleton<PointerManager>::GetInstance()->ApplyPointerId();
     context_->SetCurrentObserving(mappingInfo_, pointerId);
+    InitTaskSnapshotInfo();
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->context_ = context_;
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->dpadKeys_.push_back(
         BuildDpadKeyItem(KEY_CODE_UP, DPAD_UP));
@@ -762,6 +781,7 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_004, T
 {
     int32_t pointerId = DelayedSingleton<PointerManager>::GetInstance()->ApplyPointerId();
     context_->SetCurrentObserving(mappingInfo_, pointerId);
+    InitTaskSnapshotInfo();
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->context_ = context_;
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->dpadKeys_.push_back(
         BuildDpadKeyItem(KEY_CODE_LEFT, DPAD_LEFT));
@@ -786,6 +806,7 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_005, T
 {
     int32_t pointerId = DelayedSingleton<PointerManager>::GetInstance()->ApplyPointerId();
     context_->SetCurrentObserving(mappingInfo_, pointerId);
+    InitTaskSnapshotInfo();
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->context_ = context_;
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->dpadKeys_.push_back(
         BuildDpadKeyItem(KEY_CODE_RIGHT, DPAD_RIGHT));
@@ -810,6 +831,7 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_006, T
 {
     int32_t pointerId = DelayedSingleton<PointerManager>::GetInstance()->ApplyPointerId();
     context_->SetCurrentObserving(mappingInfo_, pointerId);
+    InitTaskSnapshotInfo();
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->context_ = context_;
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->dpadKeys_.push_back(
         BuildDpadKeyItem(KEY_CODE_RIGHT, DPAD_RIGHT));
@@ -837,6 +859,7 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_007, T
 {
     int32_t pointerId = DelayedSingleton<PointerManager>::GetInstance()->ApplyPointerId();
     context_->SetCurrentObserving(mappingInfo_, pointerId);
+    InitTaskSnapshotInfo();
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->context_ = context_;
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->dpadKeys_.push_back(
         BuildDpadKeyItem(KEY_CODE_RIGHT, DPAD_RIGHT));
@@ -864,6 +887,7 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_008, T
 {
     int32_t pointerId = DelayedSingleton<PointerManager>::GetInstance()->ApplyPointerId();
     context_->SetCurrentObserving(mappingInfo_, pointerId);
+    InitTaskSnapshotInfo();
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->context_ = context_;
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->dpadKeys_.push_back(
         BuildDpadKeyItem(KEY_CODE_LEFT, DPAD_LEFT));
@@ -892,6 +916,7 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_009, T
 {
     int32_t pointerId = DelayedSingleton<PointerManager>::GetInstance()->ApplyPointerId();
     context_->SetCurrentObserving(mappingInfo_, pointerId);
+    InitTaskSnapshotInfo();
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->context_ = context_;
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->dpadKeys_.push_back(
         BuildDpadKeyItem(KEY_CODE_LEFT, DPAD_LEFT));
@@ -906,6 +931,67 @@ HWTEST_F(KeyboardObservationToTouchHandlerTest, ComputeAndSendMovePointer_009, T
     PointerEvent::PointerItem pointerItem = context_->pointerItems[pointerId];
     ASSERT_EQ(pointerItem.GetWindowX(), X_VALUE - X_STEP);
     ASSERT_EQ(pointerItem.GetWindowY(), Y_VALUE - Y_STEP);
+}
+
+/**
+ * @tc.name: StopTask_001
+ * @tc.desc: Repeated StartTaskByInterval/UpdateTaskInfo/StopTask cycles. RunTask with
+ *           empty touch containers early-returns, and StopTask drains any in-flight
+ *           RunTask, so the cycles finish without deadlock and the task finally
+ *           reports the stopped state.
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(KeyboardObservationToTouchHandlerTest, StopTask_001, TestSize.Level1)
+{
+    auto task = DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance();
+    ASSERT_NE(task, nullptr);
+
+    std::vector<DpadKeyItem> dpadKeys;
+    dpadKeys.push_back(DpadKeyItem(BuildKeyItem(KEY_CODE_UP, true), DPAD_UP));
+    for (int32_t i = 0; i < 50; i++) {
+        task->StartTaskByInterval();
+        task->UpdateTaskInfo(KEY_CODE_UP, context_, DPAD_UP, dpadKeys);
+        task->StopTask();
+    }
+
+    // Let any queued RunTask fire once, then verify it early-returns and stays stopped.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    task->StopTask();
+    EXPECT_FALSE(task->taskIsStarting_);
+}
+
+/**
+ * @tc.name: StopTask_002
+ * @tc.desc: StartTaskByInterval on one thread while StopTask runs on another thread.
+ *           Both must complete without deadlock; the final state is stopped.
+ * @tc.type: FUNC
+ * @tc.require: issueNumber
+ */
+HWTEST_F(KeyboardObservationToTouchHandlerTest, StopTask_002, TestSize.Level1)
+{
+    auto task = DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance();
+    ASSERT_NE(task, nullptr);
+
+    std::atomic<bool> stopFlag(false);
+    std::thread starter([&task, &stopFlag]() {
+        while (!stopFlag.load()) {
+            task->StartTaskByInterval();
+        }
+    });
+    std::thread stopper([&task, &stopFlag]() {
+        for (int32_t i = 0; i < 100; i++) {
+            task->StopTask();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        stopFlag.store(true);
+    });
+
+    starter.join();
+    stopper.join();
+
+    task->StopTask();
+    EXPECT_FALSE(task->taskIsStarting_);
 }
 }
 }

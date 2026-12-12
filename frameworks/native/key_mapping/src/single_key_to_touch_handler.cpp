@@ -53,11 +53,11 @@ void SingleKeyToTouchHandler::HandleKeyUp(std::shared_ptr<InputToTouchContext> &
         return;
     }
     int32_t pointerId = pair.second;
-    if (context->pointerItems.find(pointerId) == context->pointerItems.end()) {
+    PointerEvent::PointerItem lastMovePoint;
+    if (!context->TryGetPointerItem(pointerId, lastMovePoint)) {
         HILOGW("discard keyCode [%{private}d]'s keyup event, because cannot find the last point event", keyCode);
         return;
     }
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
 
     HILOGI("keyCode [%{private}d] convert to up event of single-key-to-touch", keyCode);
     int64_t actionTime = keyEvent->GetActionTime();

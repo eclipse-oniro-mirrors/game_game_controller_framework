@@ -134,11 +134,11 @@ void SkillKeyToTouchHandler::HandleKeyUp(std::shared_ptr<InputToTouchContext> &c
         return;
     }
     int32_t pointerId = pair.second;
-    if (context->pointerItems.find(pointerId) == context->pointerItems.end()) {
+    PointerEvent::PointerItem lastMovePoint;
+    if (!context->TryGetPointerItem(pointerId, lastMovePoint)) {
         HILOGW("discard button event, because cannot find the last point event");
         return;
     }
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
 
     HILOGI("keyCode [%{private}d] convert to up event of skill-to-touch", keyCode);
     int64_t actionTime = keyEvent->GetActionTime();
