@@ -360,7 +360,7 @@ HWTEST_F(DeviceManagerTest, DeviceManagerTest_DeviceIdentify_001, TestSize.Level
 1. **禁止在接口层暴露内部实现细节**
 2. **禁止跨层调用**：接口层 → 框架层 → 服务层，不可反向
 3. **禁止在循环中执行IPC调用**
-4. **禁止在单例析构函数中访问其他单例**
+4. **禁止在单例析构函数中访问其它单例**
 5. **禁止使用异常捕获**（try-catch）
 
 ### 设计模式要求

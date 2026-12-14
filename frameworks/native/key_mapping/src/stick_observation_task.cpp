@@ -35,13 +35,6 @@ void StickObservationTask::StopTimer()
 {
     ffrt_timer_t handleToStop = 0;
     {
-        /*
-         * RunTask 全程持有 taskLock_，因此首次加锁即等待在跑的回调结束；
-         * 在锁内去激活后，尚未执行的回调持锁检查 taskActive_ 即直接返回，
-         * 不会再访问 context_ 与共享容器，故 ffrt_timer_stop 后无需额外排空。
-         * 另外即使任务已被回调自行去激活（上下文为空的防御路径），残留的
-         * 周期定时器句柄仍需停止，避免对象析构后回调悬空。
-         */
         std::lock_guard<ffrt::mutex> lock(taskLock_);
         if (!taskActive_ && timerHandle_ == 0) {
             return;
