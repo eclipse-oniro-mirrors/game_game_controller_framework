@@ -709,9 +709,11 @@ static PointerEvent::PointerItem BuildPointerItem()
     return pointerItem;
 }
 
-// ComputeAndSendMovePointer reads the snapshot members (stepX_/stepY_/maxW_/maxH_)
-// copied from the context by UpdateTaskInfo on the worker thread. Tests that call
-// ComputeAndSendMovePointer directly must initialize them the same way.
+/*
+ * ComputeAndSendMovePointer reads the snapshot members (stepX_/stepY_/maxW_/maxH_)
+ * copied from the context by UpdateTaskInfo on the worker thread. Tests that call
+ * ComputeAndSendMovePointer directly must initialize them the same way.
+ */
 static void InitTaskSnapshotInfo()
 {
     auto task = DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance();

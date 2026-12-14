@@ -81,8 +81,10 @@ void BaseKeyToTouchHandler::BuildAndSendPointerEvent(std::shared_ptr<InputToTouc
 PointerEvent::PointerItem BaseKeyToTouchHandler::BuildPointerItem(std::shared_ptr<InputToTouchContext> &context,
                                                                   const TouchEntity &touchEntity)
 {
-    // windowInfoEntity can be updated by the worker thread while this method runs on a
-    // timer thread, so take a locked snapshot instead of reading it directly.
+    /*
+     * windowInfoEntity can be updated by the worker thread while this method runs on a
+     * timer thread, so take a locked snapshot instead of reading it directly.
+     */
     WindowInfoEntity windowInfo = context->GetWindowInfoSnapshot();
     PointerEvent::PointerItem pointerItem;
     pointerItem.SetPointerId(touchEntity.pointerId);
@@ -642,8 +644,10 @@ void InputToTouchContext::ReleasePointerId(const int32_t keyCode)
 void InputToTouchContext::SendPointerEvent(std::shared_ptr<MMI::PointerEvent> &pointerEvent,
                                            PointerEvent::PointerItem &pointerItem)
 {
-    // This method can be called by timer threads while the worker thread updates
-    // windowInfoEntity, so take a locked snapshot instead of reading it directly.
+    /*
+     * This method can be called by timer threads while the worker thread updates
+     * windowInfoEntity, so take a locked snapshot instead of reading it directly.
+     */
     WindowInfoEntity windowInfo = GetWindowInfoSnapshot();
     pointerItem.SetDownTime(StringUtils::GetSysClockTime());
     pointerEvent->AddPointerItem(pointerItem);

@@ -299,8 +299,10 @@ void KeyToTouchManager::UpdateContextWindowInfo(const std::shared_ptr<InputToTou
     if (context == nullptr) {
         return;
     }
-    // windowInfoEntity is read by the timer threads (via GetWindowInfoSnapshot) when
-    // sending touch events, so the update must go through the locked accessor.
+    /*
+     * windowInfoEntity is read by the timer threads (via GetWindowInfoSnapshot) when
+     * sending touch events, so the update must go through the locked accessor.
+     */
     context->UpdateWindowInfo(windowInfoEntity_);
 }
 
@@ -367,8 +369,10 @@ void KeyToTouchManager::InitGpInputToTouchContext(const std::vector<KeyToTouchMa
 
 void KeyToTouchManager::ReleaseContext(const std::shared_ptr<InputToTouchContext> &inputToTouchContext)
 {
-    // Take a locked snapshot before iterating, so the timer threads' locked writes
-    // cannot interleave with an unlocked traversal of the shared containers.
+    /*
+     * Take a locked snapshot before iterating, so the timer threads' locked writes
+     * cannot interleave with an unlocked traversal of the shared containers.
+     */
     std::vector<PointerEvent::PointerItem> pointerItems;
     inputToTouchContext->SnapshotPointerItems(pointerItems);
     if (!pointerItems.empty()) {
@@ -710,9 +714,11 @@ void KeyToTouchManager::HandleEnableKeyMapping(bool isEnable)
     isEnableKeyMapping_ = isEnable;
     HILOGI("EnableKeyMapping([%{public}d]). 1 is enable", isEnable);
     CancelStickTimers();
-    // Stop the keyboard observation task and the mouse-right walking delay task first,
-    // so no timer thread accesses the contexts while they are being reset (lock order:
-    // taskLock_ first, then g_pointerItemsMutex inside ResetContext/ResetTempVariables).
+    /*
+     * Stop the keyboard observation task and the mouse-right walking delay task first,
+     * so no timer thread accesses the contexts while they are being reset (lock order:
+     * taskLock_ first, then g_pointerItemsMutex inside ResetContext/ResetTempVariables).
+     */
     DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->StopTask();
     DelayedSingleton<MouseRightKeyWalkingDelayHandleTask>::GetInstance()->CancelDelayHandle();
     ResetContext(gcKeyboardContext_);
@@ -924,8 +930,10 @@ void KeyToTouchManager::UpdateFocusStatus(const std::string &bundleName, bool is
             HILOGI("Focus lost, send reset event to gtx and clear contexts");
             ShortcutKeyHandler::SendKeyMappingResetNotify();
         }
-        // Stop all timer tasks before resetting the contexts, so no timer thread
-        // accesses the shared containers while they are being cleared.
+        /*
+         * Stop all timer tasks before resetting the contexts, so no timer thread
+         * accesses the shared containers while they are being cleared.
+         */
         CancelStickTimers();
         DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->StopTask();
         DelayedSingleton<MouseRightKeyWalkingDelayHandleTask>::GetInstance()->CancelDelayHandle();

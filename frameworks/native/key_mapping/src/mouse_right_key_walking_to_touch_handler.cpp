@@ -38,8 +38,10 @@ void MouseRightKeyWalkingDelayHandleTask::StartDelayHandle(std::shared_ptr<Input
     std::lock_guard<ffrt::mutex> lock(taskLock_);
     if (delayTime <= 0) {
         SendUpEvent(context);
-        // Reset the walking fields explicitly on the worker thread; SendUpEvent itself only
-        // touches the mutex-protected containers so it is safe on the timer thread.
+        /*
+         * Reset the walking fields explicitly on the worker thread; SendUpEvent itself only
+         * touches the mutex-protected containers so it is safe on the timer thread.
+         */
         context->ResetCurrentWalking();
         return;
     }
@@ -83,8 +85,10 @@ void MouseRightKeyWalkingDelayHandleTask::DoDelayHandle()
         return;
     }
     hasDelayTask_ = false;
-    // Only mutex-protected container accesses here: isWalking/currentWalking were already
-    // reset on the worker thread by StartDelayHandle, so the timer thread must not write them.
+    /*
+     * Only mutex-protected container accesses here: isWalking/currentWalking were already
+     * reset on the worker thread by StartDelayHandle, so the timer thread must not write them.
+     */
     SendUpEvent(context_);
     context_ = nullptr;
 }

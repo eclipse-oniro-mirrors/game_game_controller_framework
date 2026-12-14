@@ -200,9 +200,11 @@ void KeyboardObservationToTouchHandlerTask::PutTaskToDelayQueue()
 
 void KeyboardObservationToTouchHandlerTask::StopTask()
 {
-    // Holding taskLock_ until the running RunTask finishes guarantees the drain semantics:
-    // an in-flight RunTask completes before the state is cleared, and any queued RunTask
-    // returns early because taskIsStarting_ is false.
+    /*
+     * Holding taskLock_ until the running RunTask finishes guarantees the drain semantics:
+     * an in-flight RunTask completes before the state is cleared, and any queued RunTask
+     * returns early because taskIsStarting_ is false.
+     */
     std::lock_guard<ffrt::mutex> lock(taskLock_);
     HILOGI("stop KeyboardObservationToTouchHandlerTask success.");
     taskIsStarting_ = false;
@@ -227,9 +229,11 @@ void KeyboardObservationToTouchHandlerTask::UpdateTaskInfo(int32_t currentKeyCod
     context_ = context;
     currentDpadKeyType_ = currentKeyType;
     dpadKeys_ = dpadKeys;
-    // Snapshot steps and window bounds on the caller (worker) thread. All writers of these
-    // context fields run on the worker thread, so the timer thread must never read them
-    // directly; it only reads the task members below.
+    /*
+     * Snapshot steps and window bounds on the caller (worker) thread. All writers of these
+     * context fields run on the worker thread, so the timer thread must never read them
+     * directly; it only reads the task members below.
+     */
     stepX_ = context->currentPerspectiveObserving.xStep;
     stepY_ = context->currentPerspectiveObserving.yStep;
     maxW_ = context->windowInfoEntity.maxWidth;
