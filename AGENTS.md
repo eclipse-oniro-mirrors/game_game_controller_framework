@@ -206,7 +206,7 @@ struct DeviceInfo {
 
 ```cpp
 /*
- * RunTask 全程持有 taskLock_，因此首次加锁即等待在跑的回调结束；
+ * RunTask 全程持有 taskLock_，因此第一次加锁即等待在跑的回调结束；
  * 在锁内去激活后，尚未执行的回调持锁检查标志即直接返回。
  */
 std::lock_guard<ffrt::mutex> lock(taskLock_);
