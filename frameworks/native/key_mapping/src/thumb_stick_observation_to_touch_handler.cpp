@@ -141,9 +141,9 @@ void ThumbStickObservationToTouchHandler::DeactivateObservation(
     // 停止观察定时器
     task_.StopTimer();
 
-    // 存在历史触控点时，在其最后位置发送UP事件
-    if (context->pointerItems.find(pointerId_) != context->pointerItems.end()) {
-        PointerEvent::PointerItem lastItem = context->pointerItems[pointerId_];
+    // 存在历史触控点时，在其最后位置发送UP事件（持锁快照读取，避免与写侧竞争）
+    PointerEvent::PointerItem lastItem;
+    if (context->TryGetPointerItem(pointerId_, lastItem)) {
         TouchEntity upEntity = BuildTouchUpEntity(lastItem, pointerId_,
                                                   PointerEvent::POINTER_ACTION_UP, actionTime);
         BuildAndSendPointerEvent(context, upEntity);

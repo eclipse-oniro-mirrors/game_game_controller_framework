@@ -85,7 +85,12 @@ void KeyboardObservationToTouchHandler::HandleKeyUp(std::shared_ptr<InputToTouch
     if (dpadKeys.empty()) {
         HILOGI("keyCode[%{private}d] convert to up event of keyboard_observation_to_touch", keyCode);
         DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->StopTask();
-        PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
+        PointerEvent::PointerItem lastMovePoint;
+        if (!context->TryGetPointerItem(pointerId, lastMovePoint)) {
+            HILOGW("discard keyup event. because cannot find the last move event, only reset observing state");
+            context->ResetCurrentObserving();
+            return;
+        }
         int64_t actionTime = keyEvent->GetActionTime();
         TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
                                                      PointerEvent::POINTER_ACTION_UP, actionTime);
@@ -139,7 +144,7 @@ void KeyboardObservationToTouchHandler::UpdateTaskInfo(std::shared_ptr<InputToTo
         return;
     }
     int32_t pointerId = pair.second;
-    if (context->pointerItems.find(pointerId) == context->pointerItems.end()) {
+    if (!context->HasPointerItem(pointerId)) {
         HILOGW("discard mouse move event, because cannot find the last move event");
         return;
     }
@@ -195,6 +200,11 @@ void KeyboardObservationToTouchHandlerTask::PutTaskToDelayQueue()
 
 void KeyboardObservationToTouchHandlerTask::StopTask()
 {
+    /*
+     * Holding taskLock_ until the running RunTask finishes guarantees the drain semantics:
+     * an in-flight RunTask completes before the state is cleared, and any queued RunTask
+     * returns early because taskIsStarting_ is false.
+     */
     std::lock_guard<ffrt::mutex> lock(taskLock_);
     HILOGI("stop KeyboardObservationToTouchHandlerTask success.");
     taskIsStarting_ = false;
@@ -219,6 +229,15 @@ void KeyboardObservationToTouchHandlerTask::UpdateTaskInfo(int32_t currentKeyCod
     context_ = context;
     currentDpadKeyType_ = currentKeyType;
     dpadKeys_ = dpadKeys;
+    /*
+     * Snapshot steps and window bounds on the caller (worker) thread. All writers of these
+     * context fields run on the worker thread, so the timer thread must never read them
+     * directly; it only reads the task members below.
+     */
+    stepX_ = context->currentPerspectiveObserving.xStep;
+    stepY_ = context->currentPerspectiveObserving.yStep;
+    maxW_ = context->windowInfoEntity.maxWidth;
+    maxH_ = context->windowInfoEntity.maxHeight;
 }
 
 void KeyboardObservationToTouchHandlerTask::RunTask()
@@ -240,14 +259,10 @@ void KeyboardObservationToTouchHandlerTask::ComputeAndSendMovePointer()
         HILOGW("discard the compute event, because task info is invalid.");
         return;
     }
-    std::pair<bool, int32_t> pair = context_->GetPointerIdByKeyCode(KEY_CODE_OBSERVATION);
-    if (!pair.first) {
-        HILOGW("discard compute. because cannot find the pointerId");
-        return;
-    }
-    int32_t pointerId = pair.second;
-    if (context_->pointerItems.find(pointerId) == context_->pointerItems.end()) {
-        HILOGW("discard the compute event, because cannot find the last move event");
+    int32_t pointerId = 0;
+    PointerEvent::PointerItem lastMovePoint;
+    if (!context_->TryGetTouchPointByKeyCode(KEY_CODE_OBSERVATION, pointerId, lastMovePoint)) {
+        HILOGW("discard the compute event, because cannot find the pointerId or the last move event");
         return;
     }
 
@@ -269,34 +284,30 @@ void KeyboardObservationToTouchHandlerTask::ComputeAndSendMovePointer()
             break;
         }
     }
-    PointerEvent::PointerItem lastMovePoint = context_->pointerItems[pointerId];
     Point targetPoint;
     targetPoint.x = lastMovePoint.GetWindowX();
     targetPoint.y = lastMovePoint.GetWindowY();
     if (hasCombinationKeys) {
-        ComputeTargetPoint(context_, lastMovePoint, firstKeyItem.keyTypeEnum, targetPoint);
+        ComputeTargetPoint(lastMovePoint, firstKeyItem.keyTypeEnum, targetPoint);
     }
-    ComputeTargetPoint(context_, lastMovePoint, currentDpadKeyType_, targetPoint);
+    ComputeTargetPoint(lastMovePoint, currentDpadKeyType_, targetPoint);
     int64_t actionTime = StringUtils::GetSysClockTime();
     TouchEntity touchEntity = BuildMoveTouchEntity(pointerId, targetPoint, actionTime);
     BuildAndSendPointerEvent(context_, touchEntity);
 }
 
-void KeyboardObservationToTouchHandlerTask::ComputeTargetPoint(std::shared_ptr<InputToTouchContext> &context,
-                                                               const PointerEvent::PointerItem &lastMovePoint,
+void KeyboardObservationToTouchHandlerTask::ComputeTargetPoint(const PointerEvent::PointerItem &lastMovePoint,
                                                                const DpadKeyTypeEnum currentKeyType,
                                                                Point &targetPoint)
 {
-    auto xStep = context->currentPerspectiveObserving.xStep;
-    auto yStep = context->currentPerspectiveObserving.yStep;
     if (currentKeyType == DPAD_UP) {
-        targetPoint.y = std::max(lastMovePoint.GetWindowY() - yStep, 0);
+        targetPoint.y = std::max(lastMovePoint.GetWindowY() - stepY_, 0);
     } else if (currentKeyType == DPAD_DOWN) {
-        targetPoint.y = std::min(lastMovePoint.GetWindowY() + yStep, context->windowInfoEntity.maxHeight);
+        targetPoint.y = std::min(lastMovePoint.GetWindowY() + stepY_, maxH_);
     } else if (currentKeyType == DPAD_LEFT) {
-        targetPoint.x = std::max(lastMovePoint.GetWindowX() - xStep, 0);
+        targetPoint.x = std::max(lastMovePoint.GetWindowX() - stepX_, 0);
     } else {
-        targetPoint.x = std::min(lastMovePoint.GetWindowX() + xStep, context->windowInfoEntity.maxWidth);
+        targetPoint.x = std::min(lastMovePoint.GetWindowX() + stepX_, maxW_);
     }
 }
 

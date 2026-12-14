@@ -66,13 +66,11 @@ private:
 
     /**
      * Compute the target point
-     * @param context InputToTouchContext
      * @param lastMovePoint the last move point
      * @param currentKeyType current pressed keyType
      * @param targetPoint the target point
      */
-    void ComputeTargetPoint(std::shared_ptr<InputToTouchContext> &context,
-                            const PointerEvent::PointerItem &lastMovePoint,
+    void ComputeTargetPoint(const PointerEvent::PointerItem &lastMovePoint,
                             const DpadKeyTypeEnum currentKeyType,
                             Point &targetPoint);
 
@@ -85,6 +83,15 @@ private:
     std::vector<DpadKeyItem> dpadKeys_;
     DpadKeyTypeEnum currentDpadKeyType_{DPAD_KEYTYPE_UNKNOWN};
     int32_t currentKeyCode_{0};
+    /**
+     * Snapshot of the observing steps and window bounds, copied from the context on the
+     * worker thread when UpdateTaskInfo is called. The timer thread only reads these task
+     * members and never reads unlocked context fields.
+     */
+    int32_t stepX_{0};
+    int32_t stepY_{0};
+    int32_t maxW_{0};
+    int32_t maxH_{0};
     std::unordered_set<std::string> validCombinationKeys_;
 };
 

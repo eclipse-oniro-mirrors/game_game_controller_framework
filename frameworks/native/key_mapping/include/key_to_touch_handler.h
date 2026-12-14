@@ -17,6 +17,7 @@
 
 #include <pointer_event.h>
 #include <unordered_map>
+#include <vector>
 #include <key_event.h>
 #include <window.h>
 #include <singleton.h>
@@ -212,11 +213,55 @@ struct InputToTouchContext {
     void ReleasePointerId(const int32_t keyCode);
 
     /**
-     * Gey the applied pointerId by keycode
+     * Gey the applied pointerId by keycode (thread-safe, protected by the global mutex)
      * @param keyCode keyCode
      * @return first means whether pointerId exists
      */
     std::pair<bool, int32_t> GetPointerIdByKeyCode(const int32_t keyCode);
+
+    /**
+     * Try to get the pointer item by pointerId under the global pointer-items mutex.
+     * The item is copied out under the lock, so the caller can use it lock-free.
+     * @param pointerId pointerId
+     * @param out the copy of the pointer item if found
+     * @return true: found; false: not found
+     */
+    bool TryGetPointerItem(const int32_t pointerId, PointerEvent::PointerItem &out);
+
+    /**
+     * Try to get both the pointerId and the pointer item by keyCode atomically under
+     * the global pointer-items mutex, to avoid the item being erased between two queries.
+     * @param keyCode keyCode
+     * @param pointerId output the pointerId if found
+     * @param out output the copy of the pointer item if found
+     * @return true: both the pointerId and the item are found; false: otherwise
+     */
+    bool TryGetTouchPointByKeyCode(const int32_t keyCode, int32_t &pointerId, PointerEvent::PointerItem &out);
+
+    /**
+     * Check whether the pointer item exists under the global pointer-items mutex.
+     * @param pointerId pointerId
+     * @return true: exists; false: not exists
+     */
+    bool HasPointerItem(const int32_t pointerId);
+
+    /**
+     * Snapshot all pointer items under the global pointer-items mutex.
+     * @param out output the copies of all pointer items
+     */
+    void SnapshotPointerItems(std::vector<PointerEvent::PointerItem> &out);
+
+    /**
+     * Update the window info under the global pointer-items mutex (cross-thread safe).
+     * @param windowInfo the new window info
+     */
+    void UpdateWindowInfo(const WindowInfoEntity &windowInfo);
+
+    /**
+     * Get a copy of the window info under the global pointer-items mutex (cross-thread safe).
+     * @return the copy of the current window info
+     */
+    WindowInfoEntity GetWindowInfoSnapshot();
 
     int32_t GetEventId();
 

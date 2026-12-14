@@ -38,6 +38,11 @@ void MouseRightKeyWalkingDelayHandleTask::StartDelayHandle(std::shared_ptr<Input
     std::lock_guard<ffrt::mutex> lock(taskLock_);
     if (delayTime <= 0) {
         SendUpEvent(context);
+        /*
+         * Reset the walking fields explicitly on the worker thread; SendUpEvent itself only
+         * touches the mutex-protected containers so it is safe on the timer thread.
+         */
+        context->ResetCurrentWalking();
         return;
     }
     HILOGI("Start MouseRightKeyWalkingDelayHandleTask");
@@ -58,6 +63,8 @@ bool MouseRightKeyWalkingDelayHandleTask::CancelDelayHandle()
         hasDelayTask_ = false;
         taskQueue_->cancel(curTaskHandler_);
         SendUpEvent(context_);
+        // Reset the walking fields explicitly on the worker thread (same semantics as before).
+        context_->ResetCurrentWalking();
         context_ = nullptr;
         return true;
     }
@@ -78,6 +85,10 @@ void MouseRightKeyWalkingDelayHandleTask::DoDelayHandle()
         return;
     }
     hasDelayTask_ = false;
+    /*
+     * Only mutex-protected container accesses here: isWalking/currentWalking were already
+     * reset on the worker thread by StartDelayHandle, so the timer thread must not write them.
+     */
     SendUpEvent(context_);
     context_ = nullptr;
 }
@@ -92,11 +103,15 @@ void MouseRightKeyWalkingDelayHandleTask::SendUpEvent(std::shared_ptr<InputToTou
     }
     int32_t pointerId = pair.second;
     int64_t actionTime = StringUtils::GetSysClockTime();
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
-    TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
-                                                 PointerEvent::POINTER_ACTION_UP, actionTime);
-    BuildAndSendPointerEvent(context, touchEntity);
-    context->ResetCurrentWalking();
+    PointerEvent::PointerItem lastMovePoint;
+    if (context->TryGetPointerItem(pointerId, lastMovePoint)) {
+        TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
+                                                     PointerEvent::POINTER_ACTION_UP, actionTime);
+        BuildAndSendPointerEvent(context, touchEntity);
+    } else {
+        HILOGW("cannot find the last point event, only release the walk pointerId");
+    }
+    context->ReleasePointerId(KEY_CODE_WALK);
 }
 
 void MouseRightKeyWalkingToTouchHandler::HandlePointerEvent(std::shared_ptr<InputToTouchContext> &context,

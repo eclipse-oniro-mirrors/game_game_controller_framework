@@ -73,11 +73,15 @@ void CombinationKeyToTouchHandler::HandleKeyUp(std::shared_ptr<InputToTouchConte
     }
     int32_t pointerId = pair.second;
     HILOGI("keyCode [%{private}d] convert to up event of combination-to-touch", keyCode);
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
-    int64_t actionTime = keyEvent->GetActionTime();
-    TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
-                                                 PointerEvent::POINTER_ACTION_UP, actionTime);
-    BuildAndSendPointerEvent(context, touchEntity);
+    PointerEvent::PointerItem lastMovePoint;
+    if (context->TryGetPointerItem(pointerId, lastMovePoint)) {
+        int64_t actionTime = keyEvent->GetActionTime();
+        TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
+                                                     PointerEvent::POINTER_ACTION_UP, actionTime);
+        BuildAndSendPointerEvent(context, touchEntity);
+    } else {
+        HILOGW("cannot find the last point event, only reset the combination state");
+    }
     context->ResetCurrentCombinationKey();
 }
 }

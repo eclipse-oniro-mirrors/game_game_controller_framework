@@ -133,11 +133,11 @@ bool CrosshairKeyToTouchHandler::IsSendUpTouch(std::shared_ptr<InputToTouchConte
         return false;
     }
     int32_t pointerId = pair.second;
-    if (context->pointerItems.find(pointerId) == context->pointerItems.end()) {
+    PointerEvent::PointerItem lastMovePoint;
+    if (!context->TryGetPointerItem(pointerId, lastMovePoint)) {
         return false;
     }
 
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
     Point centerPoint;
     centerPoint.x = context->currentCrosshairInfo.xValue;
     centerPoint.y = context->currentCrosshairInfo.yValue;
@@ -186,11 +186,11 @@ void CrosshairKeyToTouchHandler::SendUpTouch(std::shared_ptr<InputToTouchContext
         return;
     }
     int32_t pointerId = pair.second;
-    if (context->pointerItems.find(pointerId) == context->pointerItems.end()) {
+    PointerEvent::PointerItem lastMovePoint;
+    if (!context->TryGetPointerItem(pointerId, lastMovePoint)) {
         return;
     }
     HILOGI("Send up touch in Crosshair");
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
     TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
                                                  PointerEvent::POINTER_ACTION_UP, actionTime);
     BuildAndSendPointerEvent(context, touchEntity);

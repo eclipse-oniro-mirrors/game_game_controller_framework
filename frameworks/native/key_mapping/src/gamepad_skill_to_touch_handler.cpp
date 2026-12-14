@@ -58,11 +58,11 @@ void GamepadSkillToTouchHandler::HandleKeyUp(std::shared_ptr<InputToTouchContext
         return;
     }
     int32_t pointerId = pair.second;
-    if (context->pointerItems.find(pointerId) == context->pointerItems.end()) {
+    PointerEvent::PointerItem lastMovePoint;
+    if (!context->TryGetPointerItem(pointerId, lastMovePoint)) {
         HILOGW("discard button event, because cannot find the last point event");
         return;
     }
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
     HILOGI("gamepad key convert to up event of gamepad-skill-to-touch");
     int64_t actionTime = keyEvent->GetActionTime();
     TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,

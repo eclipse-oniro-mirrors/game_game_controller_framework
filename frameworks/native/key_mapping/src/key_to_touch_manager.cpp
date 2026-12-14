@@ -157,10 +157,10 @@ bool KeyToTouchManager::IsDispatchToPluginMode(const std::shared_ptr<MMI::KeyEve
 
 bool KeyToTouchManager::DispatchPointerEvent(const std::shared_ptr<MMI::PointerEvent> &pointerEvent)
 {
-   // current only handle mouse event
+    // current only handle mouse event
     if (IsGamePadAxisEvent(pointerEvent)) {
         std::lock_guard<ffrt::mutex> lock(checkMutex_);
-        if (IsCanEnableKeyMapping() && gamePadContext_ != nullptr&& DeviceIsSupportKeyMapping(GAME_PAD)) {
+        if (IsCanEnableKeyMapping() && gamePadContext_ != nullptr && DeviceIsSupportKeyMapping(GAME_PAD)) {
             handleQueue_->submit([pointerEvent, this] {
                 HandleGamePadAxisEvent(pointerEvent);
             });
@@ -299,7 +299,11 @@ void KeyToTouchManager::UpdateContextWindowInfo(const std::shared_ptr<InputToTou
     if (context == nullptr) {
         return;
     }
-    context->windowInfoEntity = windowInfoEntity_;
+    /*
+     * windowInfoEntity is read by the timer threads (via GetWindowInfoSnapshot) when
+     * sending touch events, so the update must go through the locked accessor.
+     */
+    context->UpdateWindowInfo(windowInfoEntity_);
 }
 
 void KeyToTouchManager::InitGcKeyboardContext(const std::vector<KeyToTouchMappingInfo> &mappingInfos)
@@ -330,7 +334,6 @@ void KeyToTouchManager::InitHoverTouchPadContext(const std::vector<KeyToTouchMap
                                                                   windowInfoEntity_, mappingInfos);
 }
 
-
 void KeyToTouchManager::CancelGamePadHandlerTimers()
 {
     auto walking = std::static_pointer_cast<ThumbStickWalkingToTouchHandler>(
@@ -350,7 +353,6 @@ void KeyToTouchManager::CancelGamePadHandlerTimers()
     }
 }
 
-
 void KeyToTouchManager::InitGpInputToTouchContext(const std::vector<KeyToTouchMappingInfo> &mappingInfos)
 {
     CancelGamePadHandlerTimers();
@@ -362,21 +364,26 @@ void KeyToTouchManager::InitGpInputToTouchContext(const std::vector<KeyToTouchMa
         return;
     }
     gamePadContext_ = std::make_shared<InputToTouchContext>(GAME_PAD,
-        windowInfoEntity_, mappingInfos);
+                                                            windowInfoEntity_, mappingInfos);
 }
 
 void KeyToTouchManager::ReleaseContext(const std::shared_ptr<InputToTouchContext> &inputToTouchContext)
 {
-    if (!inputToTouchContext->pointerItems.empty()) {
+    /*
+     * Take a locked snapshot before iterating, so the timer threads' locked writes
+     * cannot interleave with an unlocked traversal of the shared containers.
+     */
+    std::vector<PointerEvent::PointerItem> pointerItems;
+    inputToTouchContext->SnapshotPointerItems(pointerItems);
+    if (!pointerItems.empty()) {
         // send pointer up event for all pointers
-        PointerEvent::PointerItem pointerItem;
-        for (const auto &pointer: inputToTouchContext->pointerItems) {
+        for (
+            auto &pointerItem: pointerItems) {
             std::shared_ptr<PointerEvent> pointerEvent = PointerEvent::Create();
             if (pointerEvent == nullptr) {
                 HILOGE("Create PointerEvent failed.");
                 continue;
             }
-            pointerItem = pointer.second;
             pointerEvent->AddPointerItem(pointerItem);
             pointerEvent->SetDeviceId(pointerItem.GetDeviceId());
             pointerEvent->SetActionTime(pointerItem.GetDownTime());
@@ -707,6 +714,13 @@ void KeyToTouchManager::HandleEnableKeyMapping(bool isEnable)
     isEnableKeyMapping_ = isEnable;
     HILOGI("EnableKeyMapping([%{public}d]). 1 is enable", isEnable);
     CancelStickTimers();
+    /*
+     * Stop the keyboard observation task and the mouse-right walking delay task first,
+     * so no timer thread accesses the contexts while they are being reset (lock order:
+     * taskLock_ first, then g_pointerItemsMutex inside ResetContext/ResetTempVariables).
+     */
+    DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->StopTask();
+    DelayedSingleton<MouseRightKeyWalkingDelayHandleTask>::GetInstance()->CancelDelayHandle();
     ResetContext(gcKeyboardContext_);
     ResetContext(hoverTouchPadContext_);
     ResetContext(gamePadContext_);
@@ -736,16 +750,15 @@ bool KeyToTouchManager::IsGamePadAxisEvent(const std::shared_ptr<MMI::PointerEve
         || action == PointerEvent::POINTER_ACTION_AXIS_END;
 }
 
-
 void KeyToTouchManager::HandleGamePadAxisEvent(const std::shared_ptr<MMI::PointerEvent> &pointerEvent)
 {
     if (gamePadContext_ == nullptr || !isEnableKeyMapping_) {
         return;
     }
     bool hasLeftStick = pointerEvent->HasAxis(PointerEvent::AxisType::AXIS_TYPE_ABS_X)
-                     || pointerEvent->HasAxis(PointerEvent::AxisType::AXIS_TYPE_ABS_Y);
+        || pointerEvent->HasAxis(PointerEvent::AxisType::AXIS_TYPE_ABS_Y);
     bool hasRightStick = pointerEvent->HasAxis(PointerEvent::AxisType::AXIS_TYPE_ABS_Z)
-                      || pointerEvent->HasAxis(PointerEvent::AxisType::AXIS_TYPE_ABS_RZ);
+        || pointerEvent->HasAxis(PointerEvent::AxisType::AXIS_TYPE_ABS_RZ);
     if (hasRightStick) {
         if (gamePadContext_->isSkillOperating
             && gamePadContext_->currentSkillKeyInfo.joystick == STICK_RIGHT) {
@@ -788,12 +801,12 @@ void KeyToTouchManager::CancelStickTimers()
     // needCenterFirst_ is managed by ResetAxisHandlerStates ? only set
     // when the stick was pushed during a skill and hasn't been centered.
     auto obsHandler = std::static_pointer_cast<ThumbStickObservationToTouchHandler>(
-       mappingHandler_[MappingTypeEnum::THUMB_STICK_OBSERVATION_TO_TOUCH]);
+        mappingHandler_[MappingTypeEnum::THUMB_STICK_OBSERVATION_TO_TOUCH]);
     if (obsHandler) {
         obsHandler->ResetState();
     }
     auto fpsObsHandler = std::static_pointer_cast<ThumbStickFpsObservationToTouchHandler>(
-       mappingHandler_[MappingTypeEnum::THUMB_STICK_FPS_OBSERVATION_TO_TOUCH]);
+        mappingHandler_[MappingTypeEnum::THUMB_STICK_FPS_OBSERVATION_TO_TOUCH]);
     if (fpsObsHandler) {
         fpsObsHandler->ResetState();
     }
@@ -812,6 +825,7 @@ void KeyToTouchManager::ReleaseStickObservers()
         fpsHandler->ReleaseIfActive(gamePadContext_);
     }
 }
+
 bool KeyToTouchManager::IsCanEnableKeyMapping()
 {
     return handleQueue_ != nullptr && isSupportKeyMapping_ && isEnableKeyMapping_ && windowInfoEntity_.isFullScreen;
@@ -916,9 +930,15 @@ void KeyToTouchManager::UpdateFocusStatus(const std::string &bundleName, bool is
             HILOGI("Focus lost, send reset event to gtx and clear contexts");
             ShortcutKeyHandler::SendKeyMappingResetNotify();
         }
+        /*
+         * Stop all timer tasks before resetting the contexts, so no timer thread
+         * accesses the shared containers while they are being cleared.
+         */
+        CancelStickTimers();
+        DelayedSingleton<KeyboardObservationToTouchHandlerTask>::GetInstance()->StopTask();
+        DelayedSingleton<MouseRightKeyWalkingDelayHandleTask>::GetInstance()->CancelDelayHandle();
         ResetContext(gcKeyboardContext_);
         ResetContext(hoverTouchPadContext_);
-        CancelStickTimers();
         ResetContext(gamePadContext_);
     });
 }

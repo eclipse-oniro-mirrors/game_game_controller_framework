@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <atomic>
 #include <cmath>
 #include <window_input_intercept_client.h>
 #include "key_to_touch_handler.h"
@@ -31,7 +32,18 @@ const int32_t TOUCH_RANGE = 10;
 const int32_t START_POINTER_ID = 3;
 const int32_t START_POINTER_ID_NON_TV = 1;
 const int64_t SEND_DURATION = 500000;
-static int32_t g_lastSendTime = 0;
+
+/**
+ * Last send time of the synthesized pointer event. Read/written by both the
+ * worker queue thread and the timer threads, so it must be atomic.
+ */
+static std::atomic<int64_t> g_lastSendTime{0};
+
+/**
+ * The only mutex protecting InputToTouchContext::pointerItems and
+ * InputToTouchContext::pointerIdWithKeyCodeMap. Lock hierarchy:
+ * taskLock_ (outer) -> g_pointerItemsMutex (inner), never reversed.
+ */
 static ffrt::mutex g_pointerItemsMutex;
 }
 
@@ -69,19 +81,24 @@ void BaseKeyToTouchHandler::BuildAndSendPointerEvent(std::shared_ptr<InputToTouc
 PointerEvent::PointerItem BaseKeyToTouchHandler::BuildPointerItem(std::shared_ptr<InputToTouchContext> &context,
                                                                   const TouchEntity &touchEntity)
 {
+    /*
+     * windowInfoEntity can be updated by the worker thread while this method runs on a
+     * timer thread, so take a locked snapshot instead of reading it directly.
+     */
+    WindowInfoEntity windowInfo = context->GetWindowInfoSnapshot();
     PointerEvent::PointerItem pointerItem;
     pointerItem.SetPointerId(touchEntity.pointerId);
     pointerItem.SetOriginPointerId(touchEntity.pointerId);
     pointerItem.SetWindowX(touchEntity.xValue);
     pointerItem.SetWindowY(touchEntity.yValue);
-    pointerItem.SetDisplayX(context->windowInfoEntity.xPosition + touchEntity.xValue);
-    pointerItem.SetDisplayY(context->windowInfoEntity.yPosition + touchEntity.yValue);
+    pointerItem.SetDisplayX(windowInfo.xPosition + touchEntity.xValue);
+    pointerItem.SetDisplayY(windowInfo.yPosition + touchEntity.yValue);
     pointerItem.SetDeviceId(DEVICE_ID);
     pointerItem.SetDownTime(touchEntity.actionTime);
     pointerItem.SetPressure(1);
     pointerItem.SetWidth(TOUCH_RANGE);
     pointerItem.SetHeight(TOUCH_RANGE);
-    pointerItem.SetTargetWindowId(context->windowInfoEntity.windowId);
+    pointerItem.SetTargetWindowId(windowInfo.windowId);
     return pointerItem;
 }
 
@@ -157,12 +174,11 @@ void BaseKeyToTouchHandler::ComputeTouchPointByMouseMoveEvent(std::shared_ptr<In
     if (pointerEvent->GetPointerAction() != PointerEvent::POINTER_ACTION_MOVE) {
         return;
     }
-    if (context->pointerItems.find(touchPointId) == context->pointerItems.end()) {
+    PointerEvent::PointerItem lastMovePoint;
+    if (!context->TryGetPointerItem(touchPointId, lastMovePoint)) {
         HILOGW("discard mouse move event, because cannot find the last move event");
         return;
     }
-
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[touchPointId];
 
     // Get current mouse pointer
     PointerEvent::PointerItem currentPointItem;
@@ -405,6 +421,7 @@ bool InputToTouchContext::HasSingleKeyDown(const int32_t keyCode)
 void InputToTouchContext::SetCurrentSingleKeyInfo(const KeyToTouchMappingInfo &mappingInfo, const int32_t pointerId)
 {
     currentSingleKeyMap[mappingInfo.keyCode] = mappingInfo;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     pointerIdWithKeyCodeMap[mappingInfo.keyCode] = pointerId;
 }
 
@@ -486,6 +503,7 @@ void InputToTouchContext::ResetTempVariables()
 std::pair<bool, int32_t> InputToTouchContext::GetPointerIdByKeyCode(const int32_t keyCode)
 {
     std::pair<bool, int32_t> pair;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     if (pointerIdWithKeyCodeMap.count(keyCode) == 0) {
         pair.first = false;
     } else {
@@ -495,10 +513,67 @@ std::pair<bool, int32_t> InputToTouchContext::GetPointerIdByKeyCode(const int32_
     return pair;
 }
 
+bool InputToTouchContext::TryGetPointerItem(const int32_t pointerId, PointerEvent::PointerItem &out)
+{
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
+    auto it = pointerItems.find(pointerId);
+    if (it == pointerItems.end()) {
+        return false;
+    }
+    out = it->second;
+    return true;
+}
+
+bool InputToTouchContext::TryGetTouchPointByKeyCode(const int32_t keyCode, int32_t &pointerId,
+                                                    PointerEvent::PointerItem &out)
+{
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
+    auto idIt = pointerIdWithKeyCodeMap.find(keyCode);
+    if (idIt == pointerIdWithKeyCodeMap.end()) {
+        return false;
+    }
+    pointerId = idIt->second;
+    auto itemIt = pointerItems.find(pointerId);
+    if (itemIt == pointerItems.end()) {
+        return false;
+    }
+    out = itemIt->second;
+    return true;
+}
+
+bool InputToTouchContext::HasPointerItem(const int32_t pointerId)
+{
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
+    return pointerItems.find(pointerId) != pointerItems.end();
+}
+
+void InputToTouchContext::SnapshotPointerItems(std::vector<PointerEvent::PointerItem> &out)
+{
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
+    out.clear();
+    out.reserve(pointerItems.size());
+    for (const auto &pointerPair: pointerItems) {
+        out.push_back(pointerPair.second);
+    }
+}
+
+void InputToTouchContext::UpdateWindowInfo(const WindowInfoEntity &windowInfo)
+{
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
+    windowInfoEntity = windowInfo;
+}
+
+WindowInfoEntity InputToTouchContext::GetWindowInfoSnapshot()
+{
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
+    return windowInfoEntity;
+}
+
 void InputToTouchContext::SetCurrentSkillKeyInfo(const KeyToTouchMappingInfo &mappingInfo, const int32_t pointerId)
 {
     isSkillOperating = true;
     currentSkillKeyInfo = mappingInfo;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     pointerIdWithKeyCodeMap[KEY_CODE_SKILL] = pointerId;
 }
 
@@ -506,6 +581,7 @@ void InputToTouchContext::SetCurrentCombinationKey(const KeyToTouchMappingInfo &
 {
     isCombinationKeyOperating = true;
     currentCombinationKey = mappingInfo;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     pointerIdWithKeyCodeMap[KEY_CODE_COMBINATION] = pointerId;
 }
 
@@ -514,6 +590,7 @@ void InputToTouchContext::SetCurrentCrosshairInfo(const KeyToTouchMappingInfo &m
     isCrosshairMode = true;
     isEnterCrosshairInfo = false;
     currentCrosshairInfo = mappingInfo;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     pointerIdWithKeyCodeMap[KEY_CODE_CROSSHAIR] = pointerId;
 }
 
@@ -521,6 +598,7 @@ void InputToTouchContext::SetCurrentWalking(const KeyToTouchMappingInfo &mapping
 {
     isWalking = true;
     currentWalking = mappingInfo;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     pointerIdWithKeyCodeMap[KEY_CODE_WALK] = pointerId;
 }
 
@@ -528,12 +606,14 @@ void InputToTouchContext::SetCurrentObserving(const KeyToTouchMappingInfo &mappi
 {
     isPerspectiveObserving = true;
     currentPerspectiveObserving = mappingInfo;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     pointerIdWithKeyCodeMap[KEY_CODE_OBSERVATION] = pointerId;
 }
 
 void InputToTouchContext::SetCurrentMouseLeftClick(const int32_t pointerId)
 {
     isMouseLeftFireOperating = true;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     pointerIdWithKeyCodeMap[KEY_CODE_MOUSE_LEFT] = pointerId;
 }
 
@@ -546,6 +626,7 @@ void InputToTouchContext::ResetCurrentMouseLeftClick()
 void InputToTouchContext::SetCurrentMouseRightClick(const int32_t pointerId)
 {
     isMouseRightClickOperating = true;
+    std::lock_guard<ffrt::mutex> lock(g_pointerItemsMutex);
     pointerIdWithKeyCodeMap[KEY_CODE_MOUSE_RIGHT] = pointerId;
 }
 
@@ -563,18 +644,23 @@ void InputToTouchContext::ReleasePointerId(const int32_t keyCode)
 void InputToTouchContext::SendPointerEvent(std::shared_ptr<MMI::PointerEvent> &pointerEvent,
                                            PointerEvent::PointerItem &pointerItem)
 {
+    /*
+     * This method can be called by timer threads while the worker thread updates
+     * windowInfoEntity, so take a locked snapshot instead of reading it directly.
+     */
+    WindowInfoEntity windowInfo = GetWindowInfoSnapshot();
     pointerItem.SetDownTime(StringUtils::GetSysClockTime());
     pointerEvent->AddPointerItem(pointerItem);
     pointerEvent->SetDeviceId(DEVICE_ID);
     pointerEvent->SetActionTime(pointerItem.GetDownTime());
-    pointerEvent->SetAgentWindowId(windowInfoEntity.windowId);
-    pointerEvent->SetTargetWindowId(windowInfoEntity.windowId);
-    pointerEvent->SetTargetDisplayId(windowInfoEntity.displayId);
+    pointerEvent->SetAgentWindowId(windowInfo.windowId);
+    pointerEvent->SetTargetWindowId(windowInfo.windowId);
+    pointerEvent->SetTargetDisplayId(windowInfo.displayId);
     pointerEvent->SetId(GetEventId());
     pointerEvent->SetPointerId(pointerItem.GetPointerId());
     pointerEvent->SetSourceType(PointerEvent::SOURCE_TYPE_TOUCHSCREEN);
     HILOGD("pointer is [%{private}s].", pointerEvent->ToString().c_str());
-    DelayedSingleton<PluginCallbackManager>::GetInstance()->SendInputEvent(windowInfoEntity.bundleName,
+    DelayedSingleton<PluginCallbackManager>::GetInstance()->SendInputEvent(windowInfo.bundleName,
                                                                            pointerEvent, true);
     g_lastSendTime = pointerItem.GetDownTime();
 }

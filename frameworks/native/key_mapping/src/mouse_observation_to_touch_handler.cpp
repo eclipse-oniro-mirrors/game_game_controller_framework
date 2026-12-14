@@ -89,10 +89,14 @@ void MouseObservationToTouchHandler::HandleMouseRightBtnUp(std::shared_ptr<Input
     }
     int32_t pointerId = pair.second;
     int64_t actionTime = pointerEvent->GetActionTime();
-    PointerEvent::PointerItem lastMovePoint = context->pointerItems[pointerId];
-    TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
-                                                 PointerEvent::POINTER_ACTION_UP, actionTime);
-    BuildAndSendPointerEvent(context, touchEntity);
+    PointerEvent::PointerItem lastMovePoint;
+    if (context->TryGetPointerItem(pointerId, lastMovePoint)) {
+        TouchEntity touchEntity = BuildTouchUpEntity(lastMovePoint, pointerId,
+                                                     PointerEvent::POINTER_ACTION_UP, actionTime);
+        BuildAndSendPointerEvent(context, touchEntity);
+    } else {
+        HILOGW("cannot find the last point event, only reset observing state");
+    }
     context->ResetCurrentObserving();
 }
 }
