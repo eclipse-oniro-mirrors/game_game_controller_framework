@@ -34,12 +34,12 @@ PermissionUtils::PermissionUtils()
 {
 }
 
-bool PermissionUtils::VerifyBundleNameIsValid(const std::string &bundleName, const int32_t uid)
+bool PermissionUtils::VerifyBundleNameIsValid(const std::string &bundleName, const int32_t appUid)
 {
     std::string tempBundleName = "";
     BundleMgrClient bundleObj;
     std::string identity = IPCSkeleton::ResetCallingIdentity();
-    ErrCode res = bundleObj.GetNameForUid(uid, tempBundleName);
+    ErrCode res = bundleObj.GetNameForUid(appUid, tempBundleName);
     IPCSkeleton::SetCallingIdentity(identity);
     if (res != ERR_OK) {
         HILOGE("Failed to get bundle name, ErrCode=%{public}d", static_cast<int32_t>(res));

@@ -195,8 +195,8 @@ bool GameControllerServerAbility::IsSystemAppCall()
 
 bool GameControllerServerAbility::VerifyBundleNameIsValid(const std::string &bundleName)
 {
-    int32_t uid = GetCallingUid();
-    return DelayedSingleton<PermissionUtils>::GetInstance()->VerifyBundleNameIsValid(bundleName, uid);
+    int32_t appUid = IPCSkeleton::GetCallingAppUid();
+    return DelayedSingleton<PermissionUtils>::GetInstance()->VerifyBundleNameIsValid(bundleName, appUid);
 }
 
 bool GameControllerServerAbility::IsSupportGameKeyMapping(const GameInfo &gameInfo)
