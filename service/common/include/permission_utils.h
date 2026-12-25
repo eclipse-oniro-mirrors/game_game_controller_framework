@@ -27,9 +27,10 @@ public:
     /**
      * Check whether bundleName is the same as bundleName of the current invoker.
      * @param bundleName bundleName
+     * @param appUid appUid of the current invoker
      * @return true: Yes
      */
-    virtual bool VerifyBundleNameIsValid(const std::string &bundleName, const int32_t uid);
+    virtual bool VerifyBundleNameIsValid(const std::string &bundleName, const int32_t appUid);
 
     /**
      * Indicates whether the request is from the system SA.
